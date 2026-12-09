@@ -44,6 +44,11 @@ jobs:
         working-directory: android
         run: gradle :app:lintDebug :app:assembleDebug :app:assembleRelease --no-daemon
 
+      - name: Print Lint report on failure
+        if: failure()
+        working-directory: android
+        run: cat app/build/intermediates/lint_intermediate_text_report/debug/lintReportDebug/lint-results-debug.txt 2>/dev/null || true
+
       - name: Prepare installable APK
         working-directory: android
         run: |

@@ -12,7 +12,9 @@ class QuickConnectTileService : TileService() {
         super.onStartListening()
         qsTile?.apply {
             state = Tile.STATE_INACTIVE
-            subtitle = "一键自动认证"
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                subtitle = "一键自动认证"
+            }
             updateTile()
         }
     }
