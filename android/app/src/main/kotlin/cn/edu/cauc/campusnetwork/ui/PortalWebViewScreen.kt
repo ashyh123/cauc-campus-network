@@ -1,8 +1,10 @@
 package cn.edu.cauc.campusnetwork.ui
 
 import android.annotation.SuppressLint
+import android.webkit.CookieManager
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.animation.AnimatedVisibility
@@ -21,6 +23,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AutoFixHigh
+import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -29,18 +32,22 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import cn.edu.cauc.campusnetwork.core.AccountProfile
+import cn.edu.cauc.campusnetwork.core.CampusEndpoints
 import cn.edu.cauc.campusnetwork.core.PortalAutofillScript
 
 @SuppressLint("SetJavaScriptEnabled")
@@ -50,14 +57,17 @@ fun PortalWebViewScreen(
     profile: AccountProfile?,
     sessionToken: String,
     autofillStatus: String?,
+    localIpv6: String? = null,
     onAutofillFeedback: (String) -> Unit,
     onManualRefill: () -> Unit,
     onClose: () -> Unit,
 ) {
     var currentUrl by remember(portalUrl) { mutableStateOf(portalUrl) }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
+    var manualIpv6Hint by remember { mutableStateOf<String?>(null) }
     val latestProfile by rememberUpdatedState(profile)
     val latestSessionToken by rememberUpdatedState(sessionToken)
+    val latestLocalIpv6 by rememberUpdatedState(localIpv6)
 
     Column(
         modifier = Modifier
@@ -95,9 +105,26 @@ fun PortalWebViewScreen(
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
+                    TextButton(
+                        onClick = {
+                            manualIpv6Hint = "正在通过认证页访问 test6.ustc.edu.cn 激活 IPv6…"
+                            webViewRef?.loadUrl(CampusEndpoints.IPV6_TRIGGER_URL)
+                        },
+                        shape = CircleShape,
+                        colors = ButtonDefaults.textButtonColors(),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Public,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("IPv6 激活")
+                    }
                     if (profile != null) {
                         TextButton(
                             onClick = {
+                                manualIpv6Hint = null
                                 onManualRefill()
                                 val token = "${sessionToken}-${System.currentTimeMillis()}"
                                 val js = PortalAutofillScript.buildScript(
@@ -105,6 +132,7 @@ fun PortalWebViewScreen(
                                     password = profile.password,
                                     autoSubmit = profile.autoSubmitEnabled,
                                     sessionToken = token,
+                                    localIpv6 = localIpv6,
                                 )
                                 webViewRef?.evaluateJavascript(js) { res ->
                                     onAutofillFeedback(res.orEmpty())
@@ -124,7 +152,8 @@ fun PortalWebViewScreen(
                     }
                 }
 
-                AnimatedVisibility(visible = autofillStatus != null) {
+                val bannerText = manualIpv6Hint ?: autofillStatus
+                AnimatedVisibility(visible = bannerText != null) {
                     Surface(
                         color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
                         modifier = Modifier.fillMaxWidth(),
@@ -135,7 +164,7 @@ fun PortalWebViewScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             Text(
-                                text = autofillStatus.orEmpty(),
+                                text = bannerText.orEmpty(),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer,
                             )
@@ -157,6 +186,12 @@ fun PortalWebViewScreen(
                     settings.loadWithOverviewMode = true
                     settings.builtInZoomControls = true
                     settings.displayZoomControls = false
+                    settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+
+                    CookieManager.getInstance().apply {
+                        setAcceptCookie(true)
+                        setAcceptThirdPartyCookies(this@apply, true)
+                    }
 
                     webViewClient = object : WebViewClient() {
                         override fun onPageFinished(view: WebView, url: String?) {
@@ -172,6 +207,7 @@ fun PortalWebViewScreen(
                                     password = activeProfile.password,
                                     autoSubmit = activeProfile.autoSubmitEnabled,
                                     sessionToken = latestSessionToken,
+                                    localIpv6 = latestLocalIpv6,
                                 )
                                 view.evaluateJavascript(js) { result ->
                                     onAutofillFeedback(result.orEmpty())
@@ -208,5 +244,69 @@ fun PortalWebViewScreen(
                 webViewRef = view
             },
         )
+    }
+}
+
+@SuppressLint("SetJavaScriptEnabled")
+@Composable
+fun HiddenIPv6TriggerWebView(
+    triggerNonce: Long,
+    profile: AccountProfile?,
+    localIpv6: String?,
+) {
+    if (triggerNonce <= 0L) return
+
+    var webViewRef by remember { mutableStateOf<WebView?>(null) }
+    var lastLoadedNonce by remember { mutableLongStateOf(0L) }
+    val latestNonce by rememberUpdatedState(triggerNonce)
+    val latestProfile by rememberUpdatedState(profile)
+    val latestLocalIpv6 by rememberUpdatedState(localIpv6)
+
+    AndroidView(
+        modifier = Modifier
+            .size(1.dp)
+            .alpha(0f),
+        factory = { context ->
+            WebView(context).apply {
+                settings.javaScriptEnabled = true
+                settings.domStorageEnabled = true
+                settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+
+                CookieManager.getInstance().apply {
+                    setAcceptCookie(true)
+                    setAcceptThirdPartyCookies(this@apply, true)
+                }
+
+                webViewClient = object : WebViewClient() {
+                    override fun onPageFinished(view: WebView, url: String?) {
+                        val activeProfile = latestProfile
+                        if (activeProfile != null && activeProfile.autoFillEnabled &&
+                            url != null && !url.startsWith("about:")
+                        ) {
+                            val js = PortalAutofillScript.buildScript(
+                                username = activeProfile.username,
+                                password = activeProfile.password,
+                                autoSubmit = activeProfile.autoSubmitEnabled,
+                                sessionToken = "ipv6-$latestNonce",
+                                localIpv6 = latestLocalIpv6,
+                            )
+                            view.evaluateJavascript(js, null)
+                        }
+                    }
+                }
+                webViewRef = this
+            }
+        },
+        update = { view ->
+            webViewRef = view
+        },
+    )
+
+    LaunchedEffect(triggerNonce, webViewRef) {
+        val view = webViewRef ?: return@LaunchedEffect
+        if (triggerNonce > 0L && lastLoadedNonce != triggerNonce) {
+            lastLoadedNonce = triggerNonce
+            view.loadUrl("${CampusEndpoints.IPV6_TRIGGER_URL}?_t=$triggerNonce")
+        }
     }
 }

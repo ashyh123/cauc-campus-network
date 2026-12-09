@@ -1,6 +1,7 @@
 package cn.edu.cauc.campusnetwork.ui
 
 import android.app.Application
+import android.net.ConnectivityManager
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import cn.edu.cauc.campusnetwork.core.AccountProfile
@@ -12,6 +13,7 @@ import cn.edu.cauc.campusnetwork.core.ConnectivityStatus
 import cn.edu.cauc.campusnetwork.core.DrcomGatewayClient
 import cn.edu.cauc.campusnetwork.core.FlowEvent
 import cn.edu.cauc.campusnetwork.core.FlowServices
+import cn.edu.cauc.campusnetwork.core.LocalNetworkInspector
 import cn.edu.cauc.campusnetwork.core.PortalQueryResult
 import cn.edu.cauc.campusnetwork.core.runNetworkFlow
 import cn.edu.cauc.campusnetwork.storage.CredentialVault
@@ -21,6 +23,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.net.InetAddress
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -46,6 +49,8 @@ data class CampusUiState(
     val activePortalProfile: AccountProfile? = null,
     val portalSessionToken: String = "",
     val portalAutofillStatus: String? = null,
+    val ipv6TriggerNonce: Long = 0L,
+    val localGlobalIpv6: String? = null,
 ) {
     val defaultProfile: AccountProfile?
         get() = profiles.firstOrNull { it.isDefault } ?: profiles.firstOrNull()
@@ -85,7 +90,15 @@ data class CampusUiState(
 
 class CampusViewModel(application: Application) : AndroidViewModel(application) {
     private val vault = CredentialVault(application.applicationContext)
-    private val prober = ConnectivityProber()
+    private val connectivityManager: ConnectivityManager? =
+        application.getSystemService(ConnectivityManager::class.java)
+    private val prober = ConnectivityProber(
+        dnsResolver = { host ->
+            val network = connectivityManager?.activeNetwork
+            runCatching { network?.getAllByName(host) }.getOrNull()?.takeIf { it.isNotEmpty() }
+                ?: InetAddress.getAllByName(host)
+        },
+    )
     private val gatewayClient = DrcomGatewayClient()
 
     private val _uiState = MutableStateFlow(CampusUiState())
@@ -233,12 +246,14 @@ class CampusViewModel(application: Application) : AndroidViewModel(application) 
 
         val activeProfile = profileOverride ?: _uiState.value.defaultProfile
         val portalBase = activeProfile?.normalizedPortalUrl() ?: CampusEndpoints.DEFAULT_PORTAL_URL
+        val (localIpv6, localIpv4) = resolveActiveNetworkIps()
 
         _uiState.update {
             it.copy(
                 isBusy = true,
                 isAuthenticating = authenticate,
                 activePortalProfile = activeProfile,
+                localGlobalIpv6 = localIpv6,
                 message = if (authenticate) "正在检查当前网络并准备认证…" else "正在检测 IPv4 与 IPv6…",
             )
         }
@@ -246,8 +261,8 @@ class CampusViewModel(application: Application) : AndroidViewModel(application) 
         val services = FlowServices(
             check = { fallback -> prober.check(fallback) },
             fetchQuota = { gatewayClient.fetchQuota(portalBase) },
-            attemptSilentLogin = { profile -> gatewayClient.attemptSilentLogin(profile) },
-            triggerIPv6Nudge = { gatewayClient.triggerIPv6Nudge() },
+            attemptSilentLogin = { profile -> gatewayClient.attemptSilentLogin(profile, localIpv6, localIpv4) },
+            triggerIPv6Nudge = { gatewayClient.triggerIPv6Nudge(activeProfile, localIpv6) },
         )
 
         flowJob = viewModelScope.launch {
@@ -296,6 +311,9 @@ class CampusViewModel(application: Application) : AndroidViewModel(application) 
                     portalAutofillStatus = null,
                 )
             }
+            if (event.triggerIPv6) {
+                next = next.copy(ipv6TriggerNonce = next.ipv6TriggerNonce + 1L)
+            }
             if (event.closePortal && next.activeRoute == AppRoute.Portal) {
                 next = next.copy(
                     activeRoute = AppRoute.Home,
@@ -310,5 +328,18 @@ class CampusViewModel(application: Application) : AndroidViewModel(application) 
             }
             next
         }
+    }
+
+    private fun resolveActiveNetworkIps(): Pair<String?, String?> {
+        val linkAddresses = runCatching {
+            val network = connectivityManager?.activeNetwork ?: return@runCatching null
+            connectivityManager.getLinkProperties(network)?.linkAddresses?.map { it.address }
+        }.getOrNull().orEmpty()
+
+        val ipv6 = LocalNetworkInspector.selectPreferredGlobalIpv6(linkAddresses)
+            ?: LocalNetworkInspector.findLocalGlobalIpv6()
+        val ipv4 = LocalNetworkInspector.selectPreferredLanIpv4(linkAddresses)
+            ?: LocalNetworkInspector.findLocalLanIpv4()
+        return ipv6 to ipv4
     }
 }

@@ -7,11 +7,15 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cn.edu.cauc.campusnetwork.ui.AccountProfileScreen
 import cn.edu.cauc.campusnetwork.ui.AppRoute
 import cn.edu.cauc.campusnetwork.ui.CampusViewModel
+import cn.edu.cauc.campusnetwork.ui.HiddenIPv6TriggerWebView
 import cn.edu.cauc.campusnetwork.ui.HomeScreen
 import cn.edu.cauc.campusnetwork.ui.PortalWebViewScreen
 import cn.edu.cauc.campusnetwork.ui.theme.CAUCCampusTheme
@@ -28,39 +32,48 @@ class MainActivity : ComponentActivity() {
             CAUCCampusTheme {
                 val state by viewModel.uiState.collectAsStateWithLifecycle()
 
-                when (state.activeRoute) {
-                    AppRoute.Home -> {
-                        HomeScreen(
-                            state = state,
-                            onRefresh = { viewModel.refresh(force = true) },
-                            onStop = { viewModel.stopChecking() },
-                            onStartAuth = { viewModel.startAuthentication() },
-                            onOpenPortal = { viewModel.openPortalManually() },
-                            onOpenProfiles = { viewModel.openProfiles() },
-                        )
+                Box(modifier = Modifier.fillMaxSize()) {
+                    when (state.activeRoute) {
+                        AppRoute.Home -> {
+                            HomeScreen(
+                                state = state,
+                                onRefresh = { viewModel.refresh(force = true) },
+                                onStop = { viewModel.stopChecking() },
+                                onStartAuth = { viewModel.startAuthentication() },
+                                onOpenPortal = { viewModel.openPortalManually() },
+                                onOpenProfiles = { viewModel.openProfiles() },
+                            )
+                        }
+                        AppRoute.Profiles -> {
+                            BackHandler { viewModel.closeProfiles() }
+                            AccountProfileScreen(
+                                profiles = state.profiles,
+                                onBack = { viewModel.closeProfiles() },
+                                onSave = { viewModel.saveProfile(it) },
+                                onDelete = { viewModel.deleteProfile(it) },
+                                onSetDefault = { viewModel.setDefaultProfile(it) },
+                            )
+                        }
+                        AppRoute.Portal -> {
+                            BackHandler { viewModel.closePortal() }
+                            PortalWebViewScreen(
+                                portalUrl = state.effectivePortalUrl,
+                                profile = state.activePortalProfile ?: state.defaultProfile,
+                                sessionToken = state.portalSessionToken,
+                                autofillStatus = state.portalAutofillStatus,
+                                localIpv6 = state.localGlobalIpv6,
+                                onAutofillFeedback = { viewModel.onPortalAutofillFeedback(it) },
+                                onManualRefill = { viewModel.requestManualRefill() },
+                                onClose = { viewModel.closePortal() },
+                            )
+                        }
                     }
-                    AppRoute.Profiles -> {
-                        BackHandler { viewModel.closeProfiles() }
-                        AccountProfileScreen(
-                            profiles = state.profiles,
-                            onBack = { viewModel.closeProfiles() },
-                            onSave = { viewModel.saveProfile(it) },
-                            onDelete = { viewModel.deleteProfile(it) },
-                            onSetDefault = { viewModel.setDefaultProfile(it) },
-                        )
-                    }
-                    AppRoute.Portal -> {
-                        BackHandler { viewModel.closePortal() }
-                        PortalWebViewScreen(
-                            portalUrl = state.effectivePortalUrl,
-                            profile = state.activePortalProfile ?: state.defaultProfile,
-                            sessionToken = state.portalSessionToken,
-                            autofillStatus = state.portalAutofillStatus,
-                            onAutofillFeedback = { viewModel.onPortalAutofillFeedback(it) },
-                            onManualRefill = { viewModel.requestManualRefill() },
-                            onClose = { viewModel.closePortal() },
-                        )
-                    }
+
+                    HiddenIPv6TriggerWebView(
+                        triggerNonce = state.ipv6TriggerNonce,
+                        profile = state.activePortalProfile ?: state.defaultProfile,
+                        localIpv6 = state.localGlobalIpv6,
+                    )
                 }
             }
         }

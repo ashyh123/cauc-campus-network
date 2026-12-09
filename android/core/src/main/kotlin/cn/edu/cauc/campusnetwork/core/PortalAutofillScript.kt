@@ -13,10 +13,12 @@ object PortalAutofillScript {
         password: String,
         autoSubmit: Boolean,
         sessionToken: String,
+        localIpv6: String? = null,
     ): String {
         val userLiteral = Json.encodeToString(username)
         val passLiteral = Json.encodeToString(password)
         val tokenLiteral = Json.encodeToString(sessionToken)
+        val ipv6Literal = Json.encodeToString(localIpv6.orEmpty())
 
         return """
             (function() {
@@ -80,13 +82,22 @@ object PortalAutofillScript {
                 }
                 setNativeValue(userEl, $userLiteral);
                 setNativeValue(passEl, $passLiteral);
+                var localIpv6 = $ipv6Literal;
+                if (localIpv6) {
+                  var v6Inputs = document.querySelectorAll('input[name="v6ip"], input[name="wlan_user_ipv6"], input[name="v6_ip"]');
+                  for (var v = 0; v < v6Inputs.length; v++) {
+                    if (!v6Inputs[v].value || !v6Inputs[v].value.trim()) {
+                      setNativeValue(v6Inputs[v], localIpv6);
+                    }
+                  }
+                }
                 window.__caucAutofillToken = token;
                 if ($autoSubmit) {
                   var submitBtn = document.querySelector('input[name="0MKKey"], button[type="submit"], input[type="submit"], button[name="login"], input[name="login"], #loginBtn, .login-btn');
                   if (submitBtn && isVisible(submitBtn)) {
-                    setTimeout(function() { submitBtn.click(); }, 120);
+                    setTimeout(function() { submitBtn.click(); }, 500);
                   } else if (passEl.form) {
-                    setTimeout(function() { passEl.form.submit(); }, 120);
+                    setTimeout(function() { passEl.form.submit(); }, 500);
                   } else {
                     return "FILLED";
                   }

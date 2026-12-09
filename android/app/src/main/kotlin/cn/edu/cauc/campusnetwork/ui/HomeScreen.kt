@@ -274,6 +274,7 @@ private fun HeaderCard(
 
 @Composable
 private fun DualStackRow(state: CampusUiState) {
+    val v6OfflineHint = if (state.localGlobalIpv6 != null) "未连通 · 已获 IPv6" else "未连通 · 无全局地址"
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -288,6 +289,7 @@ private fun DualStackRow(state: CampusUiState) {
             title = "IPv6",
             reachable = state.connectivity?.ipv6,
             isBusy = state.isBusy,
+            offlineSubtitle = v6OfflineHint,
             modifier = Modifier.weight(1f),
         )
     }
@@ -298,6 +300,7 @@ private fun StackStatusTile(
     title: String,
     reachable: Boolean?,
     isBusy: Boolean,
+    offlineSubtitle: String = "未连通",
     modifier: Modifier = Modifier,
 ) {
     val bgColor = when (reachable) {
@@ -312,7 +315,7 @@ private fun StackStatusTile(
     }
     val subtitle = when (reachable) {
         true -> "公网可达"
-        false -> "未连通"
+        false -> offlineSubtitle
         null -> if (isBusy) "检测中…" else "待检测"
     }
     val subtitleColor = when (reachable) {

@@ -24,12 +24,14 @@ enum class IpFamily {
 
 class ConnectivityProber(
     private val timeoutMillis: Int = 3500,
+    private val dnsResolver: (String) -> Array<InetAddress> = { host -> InetAddress.getAllByName(host) },
 ) {
     suspend fun check(ustcFallback: Boolean): ConnectivityStatus = coroutineScope {
+        val baseV6 = CampusEndpoints.PUBLIC_TARGETS + CampusEndpoints.IPV6_EXTRA_TARGETS
         val v6Targets = if (ustcFallback) {
-            CampusEndpoints.PUBLIC_TARGETS + CampusEndpoints.USTC_IPV6_PROBE_URL
+            baseV6 + CampusEndpoints.USTC_IPV6_PROBE_URL
         } else {
-            CampusEndpoints.PUBLIC_TARGETS
+            baseV6
         }
 
         val v4 = async { probe(IpFamily.IPV4, CampusEndpoints.PUBLIC_TARGETS) }
@@ -70,13 +72,14 @@ class ConnectivityProber(
         val defaultPort = if (isHttps) 443 else 80
         val port = if (uri.port > 0) uri.port else defaultPort
 
-        val addresses = runCatching { InetAddress.getAllByName(rawHost) }.getOrNull() ?: return@withContext false
-        val matchingAddress = addresses.firstOrNull { addr ->
+        val addresses = runCatching { dnsResolver(rawHost) }.getOrNull() ?: return@withContext false
+        val matchingAddresses = addresses.filter { addr ->
             when (family) {
                 IpFamily.IPV4 -> addr is Inet4Address
                 IpFamily.IPV6 -> addr is Inet6Address && !isIPv4Mapped(addr)
             }
-        } ?: return@withContext false
+        }.take(2)
+        if (matchingAddresses.isEmpty()) return@withContext false
 
         val basePath = uri.rawPath?.takeIf { it.isNotEmpty() } ?: "/"
         val requestTarget = uri.rawQuery?.let { "$basePath?$it" } ?: basePath
@@ -87,39 +90,50 @@ class ConnectivityProber(
             "User-Agent: CAUCCampusNetwork-Android/2.0\r\n" +
             "Connection: close\r\n\r\n"
 
-        runCatching {
-            val rawSocket = Socket()
-            rawSocket.soTimeout = timeoutMillis
-            rawSocket.connect(InetSocketAddress(matchingAddress, port), timeoutMillis)
+        matchingAddresses.any { matchingAddress ->
+            runCatching {
+                val rawSocket = Socket()
+                rawSocket.soTimeout = timeoutMillis
+                rawSocket.connect(InetSocketAddress(matchingAddress, port), timeoutMillis)
 
-            val socket: Socket = if (isHttps) {
-                val sslFactory = SSLSocketFactory.getDefault() as SSLSocketFactory
-                val sslSocket = sslFactory.createSocket(rawSocket, rawHost, port, true) as SSLSocket
-                val params = sslSocket.sslParameters
-                params.endpointIdentificationAlgorithm = "HTTPS"
-                if (InetAddress.getByName(rawHost).hostAddress != rawHost || !rawHost.contains(":")) {
-                    params.serverNames = listOf(SNIHostName(rawHost))
+                val socket: Socket = if (isHttps) {
+                    val sslFactory = SSLSocketFactory.getDefault() as SSLSocketFactory
+                    val sslSocket = sslFactory.createSocket(rawSocket, rawHost, port, true) as SSLSocket
+                    val params = sslSocket.sslParameters
+                    params.endpointIdentificationAlgorithm = "HTTPS"
+                    if (!isIpLiteral(rawHost)) {
+                        params.serverNames = listOf(SNIHostName(rawHost))
+                    }
+                    sslSocket.sslParameters = params
+                    sslSocket.soTimeout = timeoutMillis
+                    sslSocket.startHandshake()
+                    sslSocket
+                } else {
+                    rawSocket
                 }
-                sslSocket.sslParameters = params
-                sslSocket.soTimeout = timeoutMillis
-                sslSocket.startHandshake()
-                sslSocket
-            } else {
-                rawSocket
-            }
 
-            socket.use { s ->
-                s.getOutputStream().apply {
-                    write(httpRequest.toByteArray(Charsets.UTF_8))
-                    flush()
+                socket.use { s ->
+                    s.getOutputStream().apply {
+                        write(httpRequest.toByteArray(Charsets.UTF_8))
+                        flush()
+                    }
+                    val reader = BufferedReader(InputStreamReader(s.getInputStream(), Charsets.US_ASCII))
+                    val statusLine = reader.readLine()?.trim() ?: return@runCatching false
+                    if (!statusLine.startsWith("HTTP/")) return@runCatching false
+                    val code = statusLine.split(" ").getOrNull(1)?.toIntOrNull() ?: return@runCatching false
+                    code in 200..299
                 }
-                val reader = BufferedReader(InputStreamReader(s.getInputStream(), Charsets.US_ASCII))
-                val statusLine = reader.readLine()?.trim() ?: return@runCatching false
-                if (!statusLine.startsWith("HTTP/")) return@runCatching false
-                val code = statusLine.split(" ").getOrNull(1)?.toIntOrNull() ?: return@runCatching false
-                code in 200..299
-            }
-        }.getOrDefault(false)
+            }.getOrDefault(false)
+        }
+    }
+
+    private fun isIpLiteral(host: String): Boolean {
+        if (host.contains(':')) return true
+        val parts = host.split('.')
+        return parts.size == 4 && parts.all { part ->
+            val n = part.toIntOrNull()
+            n != null && n in 0..255
+        }
     }
 
     private fun isIPv4Mapped(address: Inet6Address): Boolean {

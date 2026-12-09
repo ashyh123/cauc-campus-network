@@ -13,6 +13,9 @@ object CampusEndpoints {
         "https://www.cloudflare.com/cdn-cgi/trace",
         "https://www.apple.com/library/test/success.html",
     )
+    val IPV6_EXTRA_TARGETS = listOf(
+        "https://ipv6.tsinghua.edu.cn/",
+    )
 }
 
 @Serializable

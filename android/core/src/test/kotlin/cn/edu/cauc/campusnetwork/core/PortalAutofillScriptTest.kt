@@ -32,4 +32,19 @@ class PortalAutofillScriptTest {
         assertTrue(script.contains("if (false)"))
         assertFalse(script.contains("if (true)"))
     }
+
+    @Test
+    fun `encodes localIpv6 backfill and 500ms submit delay`() {
+        val script = PortalAutofillScript.buildScript(
+            username = "240340103",
+            password = "secret",
+            autoSubmit = true,
+            sessionToken = "tok-3",
+            localIpv6 = "2001:da8:a012:389::1",
+        )
+
+        assertTrue(script.contains(""""2001:da8:a012:389::1""""))
+        assertTrue(script.contains("""input[name="v6ip"]"""))
+        assertTrue(script.contains("500"))
+    }
 }
