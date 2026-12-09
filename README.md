@@ -58,6 +58,12 @@ open '/Applications/CAUC Campus Network.app'
 
 ---
 
+## Android / 平板版
+
+Android 原生客户端源码位于 [android/](android/README.md) 目录（Kotlin + Jetpack Compose + Material 3），支持加密账号配置、WebView / 静默协议 / 下拉快捷磁贴 / 系统 `AutofillService` 四合一自动填入登录，并由 `.github/workflows/android-apk.yml` 自动测试与发布 APK。
+
+---
+
 ## 开源协议
 
 本项目基于 [MIT License](LICENSE) 开源。

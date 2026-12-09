@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">CAUC 校园网</string>
+    <string name="tile_label">CAUC 校园网</string>
+    <string name="autofill_service_label">CAUC 校园网自动填充</string>
+</resources>
