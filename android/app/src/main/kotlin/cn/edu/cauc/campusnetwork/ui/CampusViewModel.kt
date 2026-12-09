@@ -286,8 +286,8 @@ class CampusViewModel(application: Application) : AndroidViewModel(application) 
             if (portal != null) {
                 next = next.copy(portalResult = portal)
             }
-            if (event.message != null) {
-                next = next.copy(message = event.message)
+            event.message?.let { msg ->
+                next = next.copy(message = msg)
             }
             if (event.openPortal) {
                 next = next.copy(

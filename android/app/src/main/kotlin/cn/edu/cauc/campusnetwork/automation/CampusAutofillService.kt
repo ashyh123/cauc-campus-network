@@ -55,6 +55,7 @@ class CampusAutofillService : AutofillService() {
             return
         }
 
+        val usernameId = parsed.usernameId
         val responseBuilder = FillResponse.Builder()
         var datasetAdded = false
         for (profile in profiles) {
@@ -64,9 +65,9 @@ class CampusAutofillService : AutofillService() {
             }
 
             val datasetBuilder = Dataset.Builder()
-            if (parsed.usernameId != null) {
+            if (usernameId != null) {
                 datasetBuilder.setValue(
-                    parsed.usernameId,
+                    usernameId,
                     AutofillValue.forText(profile.username),
                     presentation,
                 )
