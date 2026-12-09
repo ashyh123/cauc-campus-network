@@ -32,7 +32,7 @@ class CampusQuotaParserTest {
 
     @Test
     fun `survives raw GBK bytes inside NID field`() {
-        val prefix = """dr1002({"result":1,"uid":"240340103","fee":125055,"olflow":1048576,"NID":""".toByteArray(Charsets.UTF_8)
+        val prefix = "dr1002({\"result\":1,\"uid\":\"240340103\",\"fee\":125055,\"olflow\":1048576,\"NID\":\"".toByteArray(Charsets.UTF_8)
         val gbkBytes = byteArrayOf(0xD5.toByte(), 0xC5.toByte(), 0xC8.toByte(), 0xFD.toByte())
         val suffix = """"});""".toByteArray(Charsets.UTF_8)
 
