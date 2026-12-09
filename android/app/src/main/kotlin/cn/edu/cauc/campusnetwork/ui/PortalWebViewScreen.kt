@@ -188,9 +188,10 @@ fun PortalWebViewScreen(
                     settings.displayZoomControls = false
                     settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
 
+                    val webView = this
                     CookieManager.getInstance().apply {
                         setAcceptCookie(true)
-                        setAcceptThirdPartyCookies(this@apply, true)
+                        setAcceptThirdPartyCookies(webView, true)
                     }
 
                     webViewClient = object : WebViewClient() {
@@ -272,9 +273,10 @@ fun HiddenIPv6TriggerWebView(
                 settings.domStorageEnabled = true
                 settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
 
+                val webView = this
                 CookieManager.getInstance().apply {
                     setAcceptCookie(true)
-                    setAcceptThirdPartyCookies(this@apply, true)
+                    setAcceptThirdPartyCookies(webView, true)
                 }
 
                 webViewClient = object : WebViewClient() {
